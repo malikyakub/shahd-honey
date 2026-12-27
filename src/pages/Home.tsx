@@ -1,19 +1,20 @@
 import { Link } from 'react-router-dom'
 import { ArrowRight, Leaf, MapPin, Truck } from 'lucide-react'
 import { brand } from '../data/brand'
-import { getProduct } from '../data/products'
+import { FEATURED_PRODUCT_IDS } from '../data/products'
+import { useCatalog } from '../context/catalog'
 import { useLang } from '../i18n/useLang'
 import { Honeycomb, Starburst } from '../components/Decor'
 import { HeroImage, ProductImage } from '../components/ProductImage'
 import { ProductCard } from '../components/ProductCard'
 import { Reveal } from '../components/Reveal'
 
-const FEATURED = ['1l-bottle', '500ml-bottle', '1l-jar', 'family-pack']
-
 export function Home() {
   const { t, lang } = useLang()
+  const { getProduct, loading } = useCatalog()
   const story = lang === 'so' ? brand.story_so : brand.story_en
-  const giftBox = getProduct('gift-box')!
+  const featuredProducts = FEATURED_PRODUCT_IDS.map((id) => getProduct(id)).filter((p) => !!p)
+  const giftBox = getProduct('gift-box')
   const trustIcons = [Leaf, MapPin, Truck]
 
   return (
@@ -81,11 +82,19 @@ export function Home() {
             </Link>
           </Reveal>
           <div className="grid grid-cols-1 xs:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
-            {FEATURED.map((id, i) => (
-              <Reveal key={id} delay={i * 80}>
-                <ProductCard product={getProduct(id)!} />
-              </Reveal>
-            ))}
+            {loading && featuredProducts.length === 0
+              ? FEATURED_PRODUCT_IDS.map((id) => (
+                  <div
+                    key={id}
+                    aria-hidden
+                    className="h-[340px] animate-pulse rounded-lg bg-pale-amber/40 ring-1 ring-dark/5"
+                  />
+                ))
+              : featuredProducts.map((product, i) => (
+                  <Reveal key={product.id} delay={i * 80}>
+                    <ProductCard product={product} />
+                  </Reveal>
+                ))}
           </div>
         </div>
       </section>
@@ -110,25 +119,27 @@ export function Home() {
       </section>
 
       {/* GIFT BOX BANNER */}
-      <section className="bg-cream py-space-8 md:py-space-9">
-        <div className="container-site">
-          <Reveal className="grid overflow-hidden rounded-lg bg-cream shadow-soft ring-1 ring-dark/5 md:grid-cols-2">
-            <div className="aspect-[4/3] md:aspect-auto bg-cream">
-              <ProductImage product={giftBox} large />
-            </div>
-            <div className="flex flex-col justify-center gap-space-4 p-space-6 sm:p-space-7">
-              <p className="eyebrow text-amber-deep">{t.home.giftEyebrow}</p>
-              <h2 className="font-heading text-4xl font-medium leading-tight text-dark">{t.home.giftTitle}</h2>
-              <p className="font-body text-sm leading-relaxed text-dark/75">{t.home.giftText}</p>
-              <div>
-                <Link to="/product/gift-box" className="btn-dark mt-space-2">
-                  {t.home.giftCta} <ArrowRight size={16} />
-                </Link>
+      {giftBox && (
+        <section className="bg-cream py-space-8 md:py-space-9">
+          <div className="container-site">
+            <Reveal className="grid overflow-hidden rounded-lg bg-cream shadow-soft ring-1 ring-dark/5 md:grid-cols-2">
+              <div className="aspect-[4/3] md:aspect-auto bg-cream">
+                <ProductImage product={giftBox} large />
               </div>
-            </div>
-          </Reveal>
-        </div>
-      </section>
+              <div className="flex flex-col justify-center gap-space-4 p-space-6 sm:p-space-7">
+                <p className="eyebrow text-amber-deep">{t.home.giftEyebrow}</p>
+                <h2 className="font-heading text-4xl font-medium leading-tight text-dark">{t.home.giftTitle}</h2>
+                <p className="font-body text-sm leading-relaxed text-dark/75">{t.home.giftText}</p>
+                <div>
+                  <Link to="/product/gift-box" className="btn-dark mt-space-2">
+                    {t.home.giftCta} <ArrowRight size={16} />
+                  </Link>
+                </div>
+              </div>
+            </Reveal>
+          </div>
+        </section>
+      )}
     </>
   )
 }

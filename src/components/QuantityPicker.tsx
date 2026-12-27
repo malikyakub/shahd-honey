@@ -4,11 +4,12 @@ import { useLang } from '../i18n/useLang'
 interface Props {
   value: number
   onChange: (n: number) => void
+  max?: number
   size?: 'sm' | 'md'
   label?: string
 }
 
-export function QuantityPicker({ value, onChange, size = 'md', label }: Props) {
+export function QuantityPicker({ value, onChange, max = 99, size = 'md', label }: Props) {
   const { t } = useLang()
   const btn = size === 'sm' ? 'h-11 w-11 sm:h-9 sm:w-9' : 'h-11 w-11'
   return (
@@ -31,8 +32,8 @@ export function QuantityPicker({ value, onChange, size = 'md', label }: Props) {
       </span>
       <button
         type="button"
-        onClick={() => onChange(Math.min(99, value + 1))}
-        disabled={value >= 99}
+        onClick={() => onChange(Math.min(max, value + 1))}
+        disabled={value >= max}
         aria-label={t.product.increase}
         className={`${btn} inline-flex items-center justify-center text-dark transition hover:bg-pale-amber/60 disabled:opacity-30`}
       >

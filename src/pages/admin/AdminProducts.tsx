@@ -1,157 +1,355 @@
-import { products } from '../../data/products'
-import { useStock } from '../../lib/stock'
-import { money, productName } from '../../lib/format'
+import { useEffect, useRef, useState } from 'react'
+import {
+  AlertCircle,
+  Check,
+  Eye,
+  EyeOff,
+  Loader2,
+  Minus,
+  Plus,
+  RefreshCw,
+  Upload,
+} from 'lucide-react'
+import {
+  fetchAdminProducts,
+  updateAdminProduct,
+  uploadProductImage,
+} from '../../lib/adminApi'
+import type { CatalogProduct } from '../../lib/catalog'
+import { useCatalog } from '../../context/catalog'
+import { productName } from '../../lib/format'
 import { useLang } from '../../i18n/useLang'
 import { ProductImage } from '../../components/ProductImage'
-import { Check, X } from 'lucide-react'
+
+interface DraftState {
+  price: string
+  stockQty: string
+  isVisible: boolean
+}
+
+function toDraft(p: CatalogProduct): DraftState {
+  return {
+    price: String(p.priceUSD),
+    stockQty: String(p.stockQty),
+    isVisible: p.isVisible,
+  }
+}
 
 export function AdminProducts() {
   const { t, lang } = useLang()
-  const { isInStock, toggle } = useStock()
+  const { refresh: refreshStorefront } = useCatalog()
+  const [products, setProducts] = useState<CatalogProduct[]>([])
+  const [drafts, setDrafts] = useState<Record<string, DraftState>>({})
+  const [loading, setLoading] = useState(true)
+  const [error, setError] = useState<string | null>(null)
+  const [savingId, setSavingId] = useState<string | null>(null)
+  const [uploadingId, setUploadingId] = useState<string | null>(null)
+  const [savedId, setSavedId] = useState<string | null>(null)
+  const mountedRef = useRef(true)
 
-  const inStockCount = products.filter((p) => isInStock(p.id)).length
+  const load = async () => {
+    setLoading(true)
+    setError(null)
+    try {
+      const list = await fetchAdminProducts()
+      if (!mountedRef.current) return
+      setProducts(list)
+      setDrafts(Object.fromEntries(list.map((p) => [p.id, toDraft(p)])))
+    } catch (err) {
+      console.error('fetchAdminProducts failed:', err)
+      if (mountedRef.current) setError(t.admin.products.saveError)
+    } finally {
+      if (mountedRef.current) setLoading(false)
+    }
+  }
+
+  useEffect(() => {
+    mountedRef.current = true
+    fetchAdminProducts()
+      .then((list) => {
+        if (!mountedRef.current) return
+        setProducts(list)
+        setDrafts(Object.fromEntries(list.map((p) => [p.id, toDraft(p)])))
+      })
+      .catch((err: unknown) => {
+        console.error('fetchAdminProducts failed:', err)
+        if (mountedRef.current) setError(t.admin.products.saveError)
+      })
+      .finally(() => {
+        if (mountedRef.current) setLoading(false)
+      })
+    return () => {
+      mountedRef.current = false
+    }
+  }, [t.admin.products.saveError])
+
+  const patchDraft = (id: string, patch: Partial<DraftState>) => {
+    setDrafts((prev) => ({
+      ...prev,
+      [id]: { ...prev[id], ...patch },
+    }))
+  }
+
+  const handleSave = async (product: CatalogProduct) => {
+    const draft = drafts[product.id]
+    if (!draft || savingId) return
+    const price = Number(draft.price)
+    const stockQty = Math.max(0, Math.floor(Number(draft.stockQty)))
+    if (!Number.isFinite(price) || price < 0 || !Number.isFinite(stockQty)) {
+      setError(t.admin.products.saveError)
+      return
+    }
+
+    setSavingId(product.id)
+    setError(null)
+    try {
+      const updated = await updateAdminProduct(product.id, {
+        price,
+        stock_qty: stockQty,
+        is_visible: draft.isVisible,
+      })
+      if (!mountedRef.current) return
+      setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+      setDrafts((prev) => ({ ...prev, [updated.id]: toDraft(updated) }))
+      setSavedId(updated.id)
+      window.setTimeout(() => {
+        if (mountedRef.current) setSavedId((curr) => (curr === updated.id ? null : curr))
+      }, 1800)
+      void refreshStorefront()
+    } catch (err) {
+      console.error('updateAdminProduct failed:', err)
+      if (mountedRef.current) setError(t.admin.products.saveError)
+    } finally {
+      if (mountedRef.current) setSavingId(null)
+    }
+  }
+
+  const handleUploadImage = async (product: CatalogProduct, file: File | undefined) => {
+    if (!file || uploadingId) return
+    setUploadingId(product.id)
+    setError(null)
+    try {
+      const newUrl = await uploadProductImage(product.id, file)
+      const updated = await updateAdminProduct(product.id, { image_url: newUrl })
+      if (!mountedRef.current) return
+      setProducts((prev) => prev.map((p) => (p.id === updated.id ? updated : p)))
+      setSavedId(updated.id)
+      window.setTimeout(() => {
+        if (mountedRef.current) setSavedId((curr) => (curr === updated.id ? null : curr))
+      }, 1800)
+      void refreshStorefront()
+    } catch (err) {
+      console.error('uploadProductImage failed:', err)
+      if (mountedRef.current) setError(t.admin.products.saveError)
+    } finally {
+      if (mountedRef.current) setUploadingId(null)
+    }
+  }
+
+  const visibleCount = products.filter((p) => p.isVisible).length
 
   return (
     <div className="space-y-6 animate-fade-in">
-      {/* Page Header */}
-      <div className="flex flex-col gap-2 sm:flex-row sm:items-center sm:justify-between">
+      <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-heading text-3xl font-medium text-dark sm:text-4xl">{t.admin.products.title}</h1>
+          <h1 className="font-heading text-3xl font-medium text-dark sm:text-4xl">
+            {t.admin.products.title}
+          </h1>
           <p className="font-body text-xs text-dark/60 mt-1">{t.admin.products.subtitle}</p>
         </div>
-        <div className="font-body text-xs text-dark/70 bg-white/70 rounded-full px-4 py-1.5 shadow-sm border border-dark/10 self-start sm:self-auto">
-          <span className="font-semibold text-emerald-900">{inStockCount}</span> / {products.length} {t.admin.products.inStock}
+
+        <div className="flex items-center gap-2">
+          <span className="font-body text-xs text-dark/70 bg-white/70 rounded-full px-4 py-1.5 shadow-sm border border-dark/10">
+            <span className="font-semibold text-emerald-900">{visibleCount}</span> / {products.length}{' '}
+            {t.admin.products.visible}
+          </span>
+          <button
+            type="button"
+            onClick={() => void load()}
+            disabled={loading}
+            aria-label={t.shop.retry}
+            className="inline-flex h-11 w-11 items-center justify-center rounded-[8px] border border-dark/15 bg-white/70 text-dark transition hover:bg-white disabled:opacity-50"
+          >
+            <RefreshCw size={16} className={loading ? 'animate-spin' : ''} />
+          </button>
         </div>
       </div>
 
-      {/* Product List Container */}
-      <div className="rounded-[8px] bg-white/70 shadow-soft ring-1 ring-dark/5 overflow-hidden">
-        {/* Desktop Table View */}
-        <div className="hidden md:block overflow-x-auto">
-          <table className="w-full text-left font-body text-xs">
-            <thead className="border-b border-dark/10 bg-pale-amber/20 text-dark/70 uppercase tracking-wider text-[0.68rem]">
-              <tr>
-                <th className="py-3.5 px-4 w-20">{t.admin.products.product}</th>
-                <th className="py-3.5 px-4">Name</th>
-                <th className="py-3.5 px-4">{t.admin.products.pack}</th>
-                <th className="py-3.5 px-4">{t.admin.products.price}</th>
-                <th className="py-3.5 px-4">{t.admin.products.stockStatus}</th>
-                <th className="py-3.5 px-4 text-right">{t.admin.products.toggleToOut}</th>
-              </tr>
-            </thead>
-            <tbody className="divide-y divide-dark/5">
-              {products.map((product) => {
-                const inStock = isInStock(product.id)
-                const name = productName(product, lang)
-                return (
-                  <tr key={product.id} className="transition hover:bg-white/90">
-                    <td className="py-3.5 px-4">
-                      <div className="h-14 w-14 overflow-hidden rounded-[8px] bg-cream ring-1 ring-dark/5">
-                        <ProductImage product={product} />
-                      </div>
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <div className="font-heading text-base font-semibold text-dark leading-snug">{name}</div>
-                      <div className="text-[0.68rem] text-dark/50">{product.name_en}</div>
-                    </td>
-                    <td className="py-3.5 px-4 text-dark/70">
-                      {product.sizeLabel || t.packs[product.pack]}
-                    </td>
-                    <td className="py-3.5 px-4 font-semibold text-dark">
-                      {money(product.priceUSD)}
-                    </td>
-                    <td className="py-3.5 px-4">
-                      <span
-                        className={`inline-flex items-center gap-1.5 rounded-full px-3 py-1 text-[0.7rem] font-semibold ${
-                          inStock
-                            ? 'bg-emerald-100 text-emerald-950 border border-emerald-300'
-                            : 'bg-rose-100 text-rose-950 border border-rose-300'
-                        }`}
+      {error && (
+        <p role="alert" className="flex items-center gap-2 rounded-[8px] border border-red-800/30 bg-red-50 px-4 py-3 font-body text-xs text-red-900">
+          <AlertCircle size={16} className="shrink-0" />
+          <span>{error}</span>
+        </p>
+      )}
+
+      {loading && products.length === 0 ? (
+        <div className="flex items-center justify-center py-16">
+          <Loader2 size={28} className="animate-spin text-amber-deep" />
+        </div>
+      ) : (
+        <div className="grid gap-4">
+          {products.map((product) => {
+            const draft = drafts[product.id] ?? toDraft(product)
+            const name = productName(product, lang)
+            const isSaving = savingId === product.id
+            const isUploading = uploadingId === product.id
+            const isSaved = savedId === product.id
+            const dirty =
+              draft.price !== String(product.priceUSD) ||
+              draft.stockQty !== String(product.stockQty) ||
+              draft.isVisible !== product.isVisible
+
+            return (
+              <article
+                key={product.id}
+                className="rounded-[8px] bg-white/75 p-4 shadow-soft ring-1 ring-dark/5 sm:p-5"
+              >
+                <div className="flex flex-col gap-4 lg:flex-row lg:items-center lg:justify-between">
+                  {/* Image + Name */}
+                  <div className="flex items-center gap-4 min-w-0">
+                    <div className="h-20 w-20 shrink-0 overflow-hidden rounded-[8px] bg-cream ring-1 ring-dark/10">
+                      <ProductImage product={product} />
+                    </div>
+                    <div className="min-w-0 space-y-1">
+                      <h2 className="font-heading text-xl font-semibold text-dark leading-tight break-words">
+                        {name}
+                      </h2>
+                      <p className="font-body text-[0.7rem] text-dark/55">
+                        {product.id} · {product.sizeLabel || t.packs[product.pack]}
+                      </p>
+
+                      <label className="inline-flex min-h-[38px] cursor-pointer items-center gap-1.5 rounded-[8px] border border-dark/20 bg-cream/70 px-3 py-1 font-body text-[0.7rem] font-semibold text-dark transition hover:bg-pale-amber/50">
+                        {isUploading ? (
+                          <Loader2 size={13} className="animate-spin" />
+                        ) : (
+                          <Upload size={13} />
+                        )}
+                        <span>
+                          {isUploading ? t.admin.products.uploading : t.admin.products.uploadImage}
+                        </span>
+                        <input
+                          type="file"
+                          accept="image/webp,image/png,image/jpeg"
+                          disabled={isUploading}
+                          onChange={(e) => {
+                            const f = e.target.files?.[0]
+                            e.target.value = ''
+                            void handleUploadImage(product, f)
+                          }}
+                          className="sr-only"
+                        />
+                      </label>
+                    </div>
+                  </div>
+
+                  {/* Editable Controls */}
+                  <div className="flex flex-wrap items-end gap-3">
+                    {/* Price */}
+                    <div className="w-28">
+                      <label
+                        htmlFor={`price-${product.id}`}
+                        className="mb-1 block font-body text-[0.68rem] font-semibold uppercase tracking-wider text-dark/65"
                       >
-                        {inStock ? <Check size={12} strokeWidth={2} /> : <X size={12} strokeWidth={2} />}
-                        <span>{inStock ? t.admin.products.inStock : t.admin.products.outOfStock}</span>
-                      </span>
-                    </td>
-                    <td className="py-3.5 px-4 text-right">
-                      {/* Toggle Switch with 44px minimum touch target container */}
-                      <div className="inline-flex items-center justify-end min-h-[44px]">
+                        {t.admin.products.price}
+                      </label>
+                      <input
+                        id={`price-${product.id}`}
+                        type="number"
+                        min={0}
+                        step="0.5"
+                        value={draft.price}
+                        onChange={(e) => patchDraft(product.id, { price: e.target.value })}
+                        className="field-input h-11 px-3 text-base"
+                      />
+                    </div>
+
+                    {/* Stock qty stepper */}
+                    <div>
+                      <label
+                        htmlFor={`stock-${product.id}`}
+                        className="mb-1 block font-body text-[0.68rem] font-semibold uppercase tracking-wider text-dark/65"
+                      >
+                        {t.admin.products.stockQty}
+                      </label>
+                      <div className="inline-flex items-center overflow-hidden rounded border border-dark/15 bg-white/80">
                         <button
                           type="button"
-                          role="switch"
-                          aria-checked={inStock}
-                          aria-label={`${inStock ? t.admin.products.toggleToOut : t.admin.products.toggleToIn}: ${name}`}
-                          onClick={() => toggle(product.id)}
-                          className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                            inStock ? 'bg-amber' : 'bg-dark/30'
-                          }`}
+                          aria-label="-1"
+                          onClick={() =>
+                            patchDraft(product.id, {
+                              stockQty: String(Math.max(0, (Number(draft.stockQty) || 0) - 1)),
+                            })
+                          }
+                          className="inline-flex h-11 w-10 items-center justify-center text-dark hover:bg-pale-amber/50"
                         >
-                          <span
-                            className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                              inStock ? 'translate-x-5' : 'translate-x-0'
-                            }`}
-                          />
+                          <Minus size={15} />
+                        </button>
+                        <input
+                          id={`stock-${product.id}`}
+                          type="number"
+                          min={0}
+                          value={draft.stockQty}
+                          onChange={(e) => patchDraft(product.id, { stockQty: e.target.value })}
+                          className="h-11 w-14 bg-transparent text-center font-body text-base font-semibold text-dark focus:outline-none"
+                        />
+                        <button
+                          type="button"
+                          aria-label="+1"
+                          onClick={() =>
+                            patchDraft(product.id, {
+                              stockQty: String((Number(draft.stockQty) || 0) + 1),
+                            })
+                          }
+                          className="inline-flex h-11 w-10 items-center justify-center text-dark hover:bg-pale-amber/50"
+                        >
+                          <Plus size={15} />
                         </button>
                       </div>
-                    </td>
-                  </tr>
-                )
-              })}
-            </tbody>
-          </table>
-        </div>
+                    </div>
 
-        {/* Mobile Cards View (< 768px down to 375px) */}
-        <div className="md:hidden divide-y divide-dark/10">
-          {products.map((product) => {
-            const inStock = isInStock(product.id)
-            const name = productName(product, lang)
-            return (
-              <div key={product.id} className="p-4 flex items-center justify-between gap-3">
-                <div className="flex items-center gap-3 min-w-0">
-                  <div className="h-14 w-14 shrink-0 overflow-hidden rounded-[8px] bg-cream ring-1 ring-dark/5">
-                    <ProductImage product={product} />
-                  </div>
-                  <div className="min-w-0">
-                    <h3 className="truncate font-heading text-sm font-semibold text-dark">{name}</h3>
-                    <p className="font-body text-[0.68rem] text-dark/50">
-                      {product.sizeLabel || t.packs[product.pack]} · {money(product.priceUSD)}
-                    </p>
-                    <span
-                      className={`mt-1 inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[0.65rem] font-semibold ${
-                        inStock
-                          ? 'bg-emerald-100 text-emerald-950'
-                          : 'bg-rose-100 text-rose-950'
+                    {/* Visibility toggle */}
+                    <button
+                      type="button"
+                      onClick={() => patchDraft(product.id, { isVisible: !draft.isVisible })}
+                      className={`inline-flex min-h-[44px] items-center gap-2 rounded-[8px] border px-3.5 font-body text-xs font-semibold transition ${
+                        draft.isVisible
+                          ? 'border-emerald-300 bg-emerald-100 text-emerald-950'
+                          : 'border-dark/20 bg-dark/10 text-dark/70'
                       }`}
                     >
-                      {inStock ? t.admin.products.inStock : t.admin.products.outOfStock}
-                    </span>
+                      {draft.isVisible ? <Eye size={16} /> : <EyeOff size={16} />}
+                      <span>
+                        {draft.isVisible ? t.admin.products.visible : t.admin.products.hidden}
+                      </span>
+                    </button>
+
+                    {/* Save button */}
+                    <button
+                      type="button"
+                      disabled={isSaving || (!dirty && !isSaved)}
+                      onClick={() => void handleSave(product)}
+                      className="btn-amber min-h-[44px] px-5 text-xs disabled:opacity-45"
+                    >
+                      {isSaving ? (
+                        <Loader2 size={15} className="animate-spin" />
+                      ) : isSaved ? (
+                        <Check size={15} />
+                      ) : null}
+                      <span>
+                        {isSaving
+                          ? t.admin.products.saving
+                          : isSaved
+                            ? t.admin.products.saved
+                            : t.admin.products.save}
+                      </span>
+                    </button>
                   </div>
                 </div>
-
-                {/* Toggle Button with 44px min touch target */}
-                <div className="flex items-center justify-center min-h-[44px] min-w-[44px]">
-                  <button
-                    type="button"
-                    role="switch"
-                    aria-checked={inStock}
-                    aria-label={`${inStock ? t.admin.products.toggleToOut : t.admin.products.toggleToIn}: ${name}`}
-                    onClick={() => toggle(product.id)}
-                    className={`relative inline-flex h-6 w-11 shrink-0 cursor-pointer rounded-full border-2 border-transparent transition-colors duration-200 ease-in-out focus:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
-                      inStock ? 'bg-amber' : 'bg-dark/30'
-                    }`}
-                  >
-                    <span
-                      className={`pointer-events-none inline-block h-5 w-5 transform rounded-full bg-white shadow ring-0 transition duration-200 ease-in-out ${
-                        inStock ? 'translate-x-5' : 'translate-x-0'
-                      }`}
-                    />
-                  </button>
-                </div>
-              </div>
+              </article>
             )
           })}
         </div>
-      </div>
+      )}
     </div>
   )
 }

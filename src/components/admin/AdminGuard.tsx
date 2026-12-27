@@ -1,33 +1,26 @@
-import { useState } from 'react'
-import { ADMIN_SESSION_KEY } from '../../data/admin'
-import { AdminLogin } from './AdminLogin'
+import { Navigate } from 'react-router-dom'
+import { Loader2 } from 'lucide-react'
+import { useAuth } from '../../context/auth'
 import { AdminLayout } from './AdminLayout'
 
 export function AdminGuard() {
-  const [isLoggedIn, setIsLoggedIn] = useState(() => {
-    try {
-      return sessionStorage.getItem(ADMIN_SESSION_KEY) === 'true'
-    } catch {
-      return false
-    }
-  })
+  const { session, profile, loading, signOut } = useAuth()
 
-  const handleLogin = () => {
-    setIsLoggedIn(true)
+  if (loading) {
+    return (
+      <div className="flex min-h-[100svh] items-center justify-center bg-cream">
+        <Loader2 size={32} className="animate-spin text-amber-deep" />
+      </div>
+    )
   }
 
-  const handleLogout = () => {
-    try {
-      sessionStorage.removeItem(ADMIN_SESSION_KEY)
-    } catch {
-      /* ignore */
-    }
-    setIsLoggedIn(false)
+  if (!session) {
+    return <Navigate to="/login?next=/admin" replace />
   }
 
-  if (!isLoggedIn) {
-    return <AdminLogin onLogin={handleLogin} />
+  if (profile?.role !== 'admin') {
+    return <Navigate to="/stamp-card" replace />
   }
 
-  return <AdminLayout onLogout={handleLogout} />
+  return <AdminLayout onLogout={() => void signOut()} />
 }

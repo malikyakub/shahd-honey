@@ -3,7 +3,7 @@ import { Link } from 'react-router-dom'
 import type { Product } from '../data/products'
 import { useLang } from '../i18n/useLang'
 import { money, productName } from '../lib/format'
-import { useStock } from '../lib/stock'
+import { useCatalog } from '../context/catalog'
 import { useCart } from '../context/cart'
 import { ProductImage } from './ProductImage'
 
@@ -37,10 +37,10 @@ export function ProductBadge({ product, className = '', isOutOfStock = false }: 
 
 export function ProductCard({ product }: { product: Product }) {
   const { lang, t } = useLang()
-  const { isInStock } = useStock()
+  const { isInStock } = useCatalog()
   const { add } = useCart()
   const [added, setAdded] = useState(false)
-  const inStock = isInStock(product.id)
+  const inStock = (product.stockQty ?? (isInStock(product.id) ? 1 : 0)) > 0
   const name = productName(product, lang)
 
   const handleAdd = (e: React.MouseEvent) => {

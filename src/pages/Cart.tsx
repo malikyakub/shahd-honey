@@ -1,6 +1,7 @@
 import { Link } from 'react-router-dom'
-import { ArrowRight, ShoppingBag, Trash2, Truck } from 'lucide-react'
-import { getZone } from '../data/delivery'
+import { AlertCircle, ArrowRight, ShoppingBag, Trash2, Truck } from 'lucide-react'
+import { MOGADISHU_DRIVER_FEE_USD } from '../data/payment'
+import { useCatalog } from '../context/catalog'
 import { useCart } from '../context/cart'
 import { useLang } from '../i18n/useLang'
 import { money, productName } from '../lib/format'
@@ -9,10 +10,8 @@ import { QuantityPicker } from '../components/QuantityPicker'
 
 export function Cart() {
   const { t, lang } = useLang()
-  const { lines, subtotal, setQty, remove } = useCart()
-  const threshold = getZone(1).freeOverUSD!
-  const remaining = Math.max(0, threshold - subtotal)
-  const progress = Math.min(100, (subtotal / threshold) * 100)
+  const { source } = useCatalog()
+  const { lines, subtotal, hasStockIssue, setQty, remove } = useCart()
 
   if (lines.length === 0) {
     return (
@@ -35,8 +34,9 @@ export function Cart() {
 
       <div className="mt-space-5 sm:mt-space-6 grid gap-space-6 lg:grid-cols-[1fr_22rem] lg:gap-space-7">
         <ul className="divide-y divide-pale-amber border-y border-pale-amber">
-          {lines.map(({ product, qty, lineTotal }) => {
+          {lines.map(({ product, qty, lineTotal, outOfStock, exceedsStock }) => {
             const name = productName(product, lang)
+            const maxQty = source === 'supabase' ? Math.max(1, product.stockQty) : 99
             return (
               <li key={product.id} className="flex gap-3 sm:gap-space-4 py-4 sm:py-space-5">
                 <Link to={`/product/${product.id}`} className="h-20 w-20 xs:h-24 xs:w-24 shrink-0 overflow-hidden rounded bg-cream border border-dark/5">
@@ -49,11 +49,23 @@ export function Cart() {
                         {name}
                       </Link>
                       <p className="mt-0.5 font-body text-xs text-dark/60">{money(product.priceUSD)}</p>
+                      {outOfStock && (
+                        <p className="mt-1 flex items-center gap-1 font-body text-xs font-medium text-red-800">
+                          <AlertCircle size={13} className="shrink-0" />
+                          <span>{t.cart.outOfStockWarning}</span>
+                        </p>
+                      )}
+                      {exceedsStock && (
+                        <p className="mt-1 flex items-center gap-1 font-body text-xs font-medium text-amber-deep">
+                          <AlertCircle size={13} className="shrink-0" />
+                          <span>{t.cart.stockLimitWarning(product.stockQty)}</span>
+                        </p>
+                      )}
                     </div>
                     <p className="shrink-0 font-body text-sm sm:text-base font-semibold text-dark">{money(lineTotal)}</p>
                   </div>
                   <div className="mt-auto flex flex-wrap items-center justify-between gap-2 pt-space-2">
-                    <QuantityPicker value={qty} onChange={(n) => setQty(product.id, n)} size="sm" />
+                    <QuantityPicker value={qty} max={maxQty} onChange={(n) => setQty(product.id, n)} size="sm" />
                     <button
                       type="button"
                       onClick={() => remove(product.id)}
@@ -72,30 +84,37 @@ export function Cart() {
           <div className="rounded bg-pale-amber/50 p-space-4">
             <p className="flex items-start gap-space-2 font-body text-xs font-medium leading-relaxed text-dark break-words">
               <Truck size={16} className="mt-0.5 shrink-0 text-amber-deep" />
-              <span className="min-w-0 flex-1">
-                {remaining > 0 ? t.cart.freeMore(money(remaining)) : t.cart.freeReached}
-              </span>
+              <span className="min-w-0 flex-1">{t.cart.deliveryNote}</span>
             </p>
-            <div
-              className="mt-space-3 h-1.5 overflow-hidden rounded-full bg-dark/10"
-              role="progressbar"
-              aria-valuemin={0}
-              aria-valuemax={threshold}
-              aria-valuenow={Math.min(subtotal, threshold)}
-            >
-              <div className="h-full rounded-full bg-amber transition-[width] duration-500" style={{ width: `${progress}%` }} />
+          </div>
+
+          <dl className="mt-space-5 space-y-2 font-body text-sm">
+            <div className="flex items-baseline justify-between">
+              <dt className="font-medium text-dark/70">{t.cart.subtotal}</dt>
+              <dd className="text-2xl font-semibold text-dark">{money(subtotal)}</dd>
             </div>
-          </div>
+            <div className="flex items-start justify-between gap-2 text-xs text-dark/65">
+              <dt>{t.cart.driverFeeLabel}</dt>
+              <dd className="text-right font-medium">{money(MOGADISHU_DRIVER_FEE_USD)} · {t.checkout.driverFeeValue}</dd>
+            </div>
+          </dl>
 
-          <div className="mt-space-5 flex items-baseline justify-between">
-            <span className="font-body text-sm font-medium text-dark/70">{t.cart.subtotal}</span>
-            <span className="font-body text-2xl font-semibold text-dark">{money(subtotal)}</span>
-          </div>
-          <p className="mt-space-1 font-body text-xs text-dark/55">{t.cart.deliveryNote}</p>
+          {hasStockIssue && (
+            <p role="alert" className="mt-space-4 flex items-start gap-2 rounded border border-red-800/30 bg-red-50 px-3 py-2.5 font-body text-xs text-red-900">
+              <AlertCircle size={15} className="mt-0.5 shrink-0" />
+              <span>{t.cart.stockIssueBanner}</span>
+            </p>
+          )}
 
-          <Link to="/checkout" className="btn-amber mt-space-5 w-full">
-            {t.cart.checkout} <ArrowRight size={16} />
-          </Link>
+          {hasStockIssue ? (
+            <button type="button" disabled className="btn-amber mt-space-4 w-full opacity-50 pointer-events-none">
+              {t.cart.checkout} <ArrowRight size={16} />
+            </button>
+          ) : (
+            <Link to="/checkout" className="btn-amber mt-space-5 w-full">
+              {t.cart.checkout} <ArrowRight size={16} />
+            </Link>
+          )}
           <Link to="/shop" className="mt-space-4 flex min-h-[44px] items-center justify-center text-center font-body text-xs font-semibold uppercase tracking-[0.14em] text-dark/70 hover:text-dark">
             {t.cart.continue}
           </Link>

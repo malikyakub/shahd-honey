@@ -14,14 +14,23 @@ interface Props {
   compact?: boolean
 }
 
-/** Product photo if src/assets/images/<id>.webp exists, with elegant placeholder fallback on error */
+/** Product photo: prefers Supabase image_url, falls back to bundled src/assets/images/<id>.webp, then placeholder */
 export function ProductImage({ product, className = '', large = false, compact = false }: Props) {
   const { lang } = useLang()
   const name = productName(product, lang)
-  const src = imageFor(product.id)
-  const [loadFailed, setLoadFailed] = useState(false)
+  const remoteSrc = product.imageUrl?.trim() || undefined
+  const localSrc = imageFor(product.id)
+  const [failedSrcs, setFailedSrcs] = useState<string[]>([])
 
-  if (src && !loadFailed) {
+  const useRemote = Boolean(remoteSrc && !failedSrcs.includes(remoteSrc))
+  const useLocal = Boolean(!useRemote && localSrc && !failedSrcs.includes(localSrc))
+  const src = useRemote ? remoteSrc : useLocal ? localSrc : undefined
+
+  const handleError = () => {
+    if (src) setFailedSrcs((prev) => (prev.includes(src) ? prev : [...prev, src]))
+  }
+
+  if (src) {
     return (
       <img
         src={src}
@@ -30,7 +39,7 @@ export function ProductImage({ product, className = '', large = false, compact =
         height={1254}
         loading="lazy"
         decoding="async"
-        onError={() => setLoadFailed(true)}
+        onError={handleError}
         className={`h-full w-full object-contain bg-cream ${className}`}
       />
     )

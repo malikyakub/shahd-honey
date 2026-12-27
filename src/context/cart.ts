@@ -1,5 +1,5 @@
 import { createContext, useContext } from 'react'
-import type { Product } from '../data/products'
+import type { CatalogProduct } from '../lib/catalog'
 
 export interface CartItem {
   id: string
@@ -7,15 +7,18 @@ export interface CartItem {
 }
 
 export interface CartLine {
-  product: Product
+  product: CatalogProduct
   qty: number
   lineTotal: number
+  outOfStock: boolean
+  exceedsStock: boolean
 }
 
 export interface CartContextValue {
   lines: CartLine[]
   count: number
   subtotal: number
+  hasStockIssue: boolean
   add: (id: string, qty?: number) => void
   setQty: (id: string, qty: number) => void
   remove: (id: string) => void

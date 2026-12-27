@@ -1,11 +1,11 @@
 import { useEffect, useState } from 'react'
 import { Link, useParams } from 'react-router-dom'
 import { ArrowLeft, Ban, Droplet, MapPin, Thermometer } from 'lucide-react'
-import { getProduct, sizeFamilies } from '../data/products'
+import { sizeFamilies } from '../data/products'
+import { useCatalog } from '../context/catalog'
 import { useCart } from '../context/cart'
 import { useLang } from '../i18n/useLang'
 import { money, pricePer100, productDescription, productName } from '../lib/format'
-import { useStock } from '../lib/stock'
 import { ProductImage } from '../components/ProductImage'
 import { ProductBadge } from '../components/ProductCard'
 import { QuantityPicker } from '../components/QuantityPicker'
@@ -19,10 +19,10 @@ export function ProductPage() {
 }
 
 function ProductDetail({ id }: { id: string | undefined }) {
+  const { getProduct, loading, source } = useCatalog()
   const product = getProduct(id)
   const { t, lang } = useLang()
   const { add } = useCart()
-  const { isInStock } = useStock()
   const [qty, setQty] = useState(1)
   const [added, setAdded] = useState(false)
 
@@ -32,16 +32,37 @@ function ProductDetail({ id }: { id: string | undefined }) {
     return () => clearTimeout(timer)
   }, [added])
 
+  if (loading && !product) {
+    return (
+      <div className="container-site py-space-8">
+        <div className="grid gap-space-6 md:grid-cols-2 md:gap-space-8">
+          <div className="aspect-square animate-pulse rounded-lg bg-pale-amber/40" />
+          <div className="space-y-4">
+            <div className="h-10 w-2/3 animate-pulse rounded bg-pale-amber/40" />
+            <div className="h-6 w-1/4 animate-pulse rounded bg-pale-amber/40" />
+            <div className="h-24 w-full animate-pulse rounded bg-pale-amber/40" />
+          </div>
+        </div>
+      </div>
+    )
+  }
+
   if (!product) return <NotFound message={t.product.notFound} />
 
-  const inStock = isInStock(product.id)
+  const inStock = product.stockQty > 0
+  const maxQty = source === 'supabase' ? Math.max(1, Math.min(99, product.stockQty)) : 99
+  const safeQty = Math.min(qty, maxQty)
+  const showLowStock = source === 'supabase' && inStock && product.stockQty <= 5
   const name = productName(product, lang)
   const per100 = pricePer100(product)
-  const family = product.category === 'bottle' || product.category === 'jar' ? sizeFamilies[product.category] : null
+  const family =
+    product.category === 'bottle' || product.category === 'jar'
+      ? sizeFamilies[product.category].map((fid) => getProduct(fid)).filter((p) => !!p)
+      : null
 
   const handleAdd = () => {
     if (!inStock) return
-    add(product.id, qty)
+    add(product.id, safeQty)
     setAdded(true)
   }
 
@@ -91,20 +112,24 @@ function ProductDetail({ id }: { id: string | undefined }) {
                   {money(per100)} {t.product.per100}
                 </span>
               )}
+              {showLowStock && (
+                <span className="font-body text-xs font-semibold text-amber-deep">
+                  {t.product.onlyLeft(product.stockQty)}
+                </span>
+              )}
             </div>
 
-            {family && (
+            {family && family.length > 0 && (
               <div className="mt-space-5">
                 <p className="eyebrow text-dark/60">{t.product.size}</p>
-                {/* Size switcher: wraps and scrolls if container is narrow */}
-                <div className="mt-space-2 flex flex-wrap gap-2 overflow-x-auto no-scrollbar max-w-full pb-1">
-                  {family.map((fid) => {
-                    const p = getProduct(fid)!
-                    const active = fid === product.id
+                {/* Size switcher: wraps cleanly */}
+                <div className="mt-space-2 flex flex-wrap gap-2 max-w-full pb-1">
+                  {family.map((p) => {
+                    const active = p.id === product.id
                     return (
                       <Link
-                        key={fid}
-                        to={`/product/${fid}`}
+                        key={p.id}
+                        to={`/product/${p.id}`}
                         replace
                         aria-current={active ? 'page' : undefined}
                         className={`inline-flex min-h-[44px] items-center gap-2 rounded border px-3 py-2 text-center font-body text-xs font-semibold transition shrink-0 max-w-full focus:outline-none focus-visible:ring-2 focus-visible:ring-amber ${
@@ -128,7 +153,7 @@ function ProductDetail({ id }: { id: string | undefined }) {
 
             {/* Desktop / tablet Quantity + add */}
             <div className="mt-space-6 hidden items-center gap-space-4 md:flex">
-              <QuantityPicker value={qty} onChange={setQty} />
+              <QuantityPicker value={safeQty} max={maxQty} onChange={setQty} />
               <button
                 type="button"
                 onClick={handleAdd}
@@ -165,7 +190,7 @@ function ProductDetail({ id }: { id: string | undefined }) {
             {/* Mobile Quantity selector */}
             <div className="mt-space-6 flex items-center justify-between border-t border-pale-amber pt-space-4 md:hidden">
               <span className="eyebrow text-dark/60">{t.product.quantity}</span>
-              <QuantityPicker value={qty} onChange={setQty} />
+              <QuantityPicker value={safeQty} max={maxQty} onChange={setQty} />
             </div>
           </div>
         </div>
@@ -176,7 +201,7 @@ function ProductDetail({ id }: { id: string | undefined }) {
         <div className="flex items-center gap-space-3 max-w-md mx-auto">
           <div className="min-w-0 flex-1">
             <p className="truncate font-heading text-base text-cream">{name}</p>
-            <p className="font-body text-sm font-semibold text-amber">{money(product.priceUSD * qty)}</p>
+            <p className="font-body text-sm font-semibold text-amber">{money(product.priceUSD * safeQty)}</p>
           </div>
           {!inStock ? (
             <button type="button" disabled className="btn-amber min-h-[44px] px-space-5 opacity-50 pointer-events-none">

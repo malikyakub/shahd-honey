@@ -1,7 +1,8 @@
 import { useEffect } from 'react'
-import { Link, NavLink, Outlet, useLocation } from 'react-router-dom'
-import { ShoppingBag } from 'lucide-react'
+import { Link, NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom'
+import { CircleUser, LogOut, ShoppingCart } from 'lucide-react'
 import { brand } from '../data/brand'
+import { useAuth } from '../context/auth'
 import { useCart } from '../context/cart'
 import { useLang } from '../i18n/useLang'
 import { LangToggle } from './LangToggle'
@@ -40,32 +41,78 @@ function Nav({ className = '' }: { className?: string }) {
 function Header() {
   const { t } = useLang()
   const { count } = useCart()
+  const { session, profile, signOut } = useAuth()
+  const navigate = useNavigate()
+
+  const accountHref = session ? (profile?.role === 'admin' ? '/admin' : '/stamp-card') : '/login'
+
+  const handleLogout = async () => {
+    await signOut()
+    navigate('/', { replace: true })
+  }
+
   return (
     <header className="sticky top-0 z-40 border-b border-cream/10 bg-dark/95 text-cream backdrop-blur supports-[backdrop-filter]:bg-dark/85">
-      <div className="container-site flex h-14 sm:h-16 md:h-20 items-center justify-between gap-1 xs:gap-2 sm:gap-4">
+      <div className="container-site flex h-14 sm:h-16 md:h-20 items-center justify-between gap-2 sm:gap-4">
         <Link to="/" aria-label={brand.name} className="shrink-0 flex items-center min-h-[44px]">
           <Wordmark />
         </Link>
-        <Nav className="flex items-center gap-2 xs:gap-3 sm:gap-6 shrink-0" />
-        <div className="flex items-center gap-1 sm:gap-3 shrink-0">
-          <LangToggle variant="pill" className="scale-85 xs:scale-100 origin-right" />
+        <Nav className="hidden sm:flex items-center gap-4 md:gap-6 shrink-0" />
+        <div className="flex items-center gap-0.5 sm:gap-2 shrink-0">
+          <LangToggle variant="pill" className="shrink-0" />
+
+          {/* My account */}
+          <Link
+            to={accountHref}
+            aria-label={t.nav.myAccount}
+            className="inline-flex h-11 w-11 lg:w-auto shrink-0 items-center justify-center gap-1.5 rounded lg:px-2 text-cream transition hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+          >
+            <CircleUser size={20} strokeWidth={1.65} className="shrink-0" />
+            <span className="hidden lg:inline font-body text-xs font-semibold whitespace-nowrap">
+              {t.nav.myAccount}
+            </span>
+          </Link>
+
+          {/* Cart */}
           <Link
             to="/cart"
             aria-label={t.nav.openCart(count)}
-            className="relative inline-flex h-11 w-11 shrink-0 items-center justify-center rounded text-cream transition hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+            className="relative inline-flex h-11 w-11 lg:w-auto shrink-0 items-center justify-center gap-1.5 rounded lg:px-2 text-cream transition hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-amber"
           >
-            <ShoppingBag size={20} strokeWidth={1.6} />
-            {count > 0 && (
-              <span
-                key={count}
-                className="animate-bump absolute right-0.5 top-0.5 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber px-1 font-body text-[0.65rem] font-bold text-dark"
-              >
-                {count}
-              </span>
-            )}
+            <span className="relative inline-flex items-center justify-center">
+              <ShoppingCart size={20} strokeWidth={1.65} className="shrink-0" />
+              {count > 0 && (
+                <span
+                  key={count}
+                  className="animate-bump absolute -right-2.5 -top-2 inline-flex h-5 min-w-[1.25rem] items-center justify-center rounded-full bg-amber px-1 font-body text-[0.65rem] font-bold text-dark"
+                >
+                  {count}
+                </span>
+              )}
+            </span>
+            <span className="hidden lg:inline font-body text-xs font-semibold whitespace-nowrap">
+              {t.nav.cart}
+            </span>
           </Link>
+
+          {/* Log out (only when signed in) */}
+          {session && (
+            <button
+              type="button"
+              onClick={() => void handleLogout()}
+              aria-label={t.nav.logout}
+              className="inline-flex h-11 w-11 lg:w-auto shrink-0 items-center justify-center gap-1.5 rounded lg:px-2 text-cream/85 transition hover:text-amber focus:outline-none focus-visible:ring-2 focus-visible:ring-amber"
+            >
+              <LogOut size={19} strokeWidth={1.65} className="shrink-0" />
+              <span className="hidden lg:inline font-body text-xs font-semibold whitespace-nowrap">
+                {t.nav.logout}
+              </span>
+            </button>
+          )}
         </div>
       </div>
+      {/* Mobile-only compact nav row so header never overflows at 360px even with Somali labels + Log out */}
+      <Nav className="flex sm:hidden items-center justify-center gap-8 border-t border-cream/10 px-4 py-1.5" />
     </header>
   )
 }
@@ -74,45 +121,49 @@ const YEAR = new Date().getFullYear()
 
 function Footer() {
   const { t } = useLang()
+  const phoneHref = `tel:${brand.whatsapp.replace(/[^\d+]/g, '')}`
+
   return (
-    <footer className="relative overflow-hidden bg-dark text-cream">
+    <footer className="relative overflow-hidden bg-dark text-cream border-t border-cream/10">
       <Honeycomb className="opacity-[0.04]" />
-      <div className="container-site relative grid gap-space-7 py-space-8 md:grid-cols-[1.4fr_1fr]">
-        <div className="min-w-0">
-          <Wordmark className="h-8 sm:h-9" />
-          <p className="mt-space-4 max-w-xs font-heading text-xl italic text-cream/80">{t.tagline}</p>
+      <div className="container-site relative py-5 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-x-5 gap-y-2">
+          <Link to="/" aria-label={brand.name} className="inline-flex min-h-[44px] items-center shrink-0">
+            <Wordmark className="h-6 sm:h-7" />
+          </Link>
+
+          <nav aria-label="Footer" className="flex flex-wrap items-center gap-x-4 gap-y-1 font-body text-xs">
+            <Link to="/shop" className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber">
+              {t.nav.shop}
+            </Link>
+            <Link to="/stamp-card" className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber">
+              {t.stampCard.navLabel}
+            </Link>
+            <a
+              href={brand.whatsappLink}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber"
+            >
+              WhatsApp
+            </a>
+            <a
+              href={phoneHref}
+              className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber whitespace-nowrap"
+            >
+              {brand.whatsapp}
+            </a>
+          </nav>
+
+          <LangToggle variant="pill" />
         </div>
-        <div className="min-w-0">
-          <p className="eyebrow text-amber">{t.footer.contact}</p>
-          <ul className="mt-space-4 space-y-1 font-body text-sm">
-            <li>
-              <a
-                href={brand.whatsappLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber"
-              >
-                WhatsApp · {brand.whatsapp}
-              </a>
-            </li>
-            <li>
-              <a
-                href={brand.tiktokLink}
-                target="_blank"
-                rel="noopener noreferrer"
-                className="inline-flex min-h-[44px] items-center text-cream/80 transition hover:text-amber"
-              >
-                TikTok · {brand.tiktok}
-              </a>
-            </li>
-          </ul>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 border-t border-cream/10 pt-3 font-body text-[0.7rem] text-cream/55">
+          <span>© {YEAR} {brand.name}. {t.footer.rights}</span>
+          <Link to="/admin" className="inline-flex min-h-[44px] items-center text-cream/35 transition hover:text-cream/75">
+            Admin
+          </Link>
         </div>
-      </div>
-      <div className="container-site relative flex flex-wrap items-center justify-between gap-space-2 border-t border-cream/10 py-space-3 font-body text-xs text-cream/50">
-        <span className="min-w-0 break-words py-2">© {YEAR} {brand.name}. {t.footer.rights}</span>
-        <Link to="/admin" className="inline-flex min-h-[44px] items-center text-[0.7rem] text-cream/30 transition hover:text-cream/70">
-          Admin
-        </Link>
       </div>
     </footer>
   )
@@ -127,6 +178,13 @@ function ScrollToTop() {
 }
 
 export function Layout() {
+  const { pathname } = useLocation()
+  const hideFooter =
+    pathname === '/stamp-card' ||
+    pathname.startsWith('/stamp-card/') ||
+    pathname === '/admin' ||
+    pathname.startsWith('/admin/')
+
   return (
     <div className="flex min-h-[100svh] flex-col">
       <ScrollToTop />
@@ -134,7 +192,7 @@ export function Layout() {
       <main className="flex-1">
         <Outlet />
       </main>
-      <Footer />
+      {!hideFooter && <Footer />}
     </div>
   )
 }
